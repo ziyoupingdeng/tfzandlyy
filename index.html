@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>TFZ & LYY - 在线画板</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --toolbar-bg:#f8f9fa;
+  --toolbar-border:#e2e6ea;
+  --accent:#6c5ce7;
+  --accent-light:#a29bfe;
+  --danger:#e74c3c;
+  --canvas-bg:#ffffff;
+  --text-primary:#2d3436;
+  --shadow:0 2px 12px rgba(0,0,0,.08);
+  --radius:8px;
+}
+html,body{height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;background:#f0f0f5}
+
+.toolbar{
+  position:fixed;top:0;left:0;right:0;z-index:100;
+  background:var(--toolbar-bg);
+  border-bottom:1px solid var(--toolbar-border);
+  padding:8px 16px;
+  display:flex;align-items:center;gap:8px;
+  box-shadow:var(--shadow);
+  flex-wrap:wrap;
+  min-height:52px;
+}
+.toolbar .brand{
+  font-size:18px;font-weight:700;color:var(--accent);
+  letter-spacing:1px;margin-right:12px;
+  white-space:nowrap;
+  user-select:none;
+}
+.toolbar .brand span{color:var(--text-primary);font-weight:400;font-size:14px;margin-left:4px}
+.toolbar .divider{width:1px;height:28px;background:var(--toolbar-border);margin:0 4px}
+
+.tb-btn{
+  display:inline-flex;align-items:center;gap:4px;
+  padding:6px 12px;border:1px solid var(--toolbar-border);
+  border-radius:var(--radius);background:#fff;
+  color:var(--text-primary);font-size:13px;
+  cursor:pointer;transition:all .2s;white-space:nowrap;
+  user-select:none;
+}
+.tb-btn:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
+.tb-btn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.tb-btn svg{width:16px;height:16px;fill:currentColor}
+.tb-btn.danger:hover{background:var(--danger);border-color:var(--danger)}
+
+.tb-select{
+  padding:6px 8px;border:1px solid var(--toolbar-border);
+  border-radius:var(--radius);background:#fff;font-size:13px;
+  color:var(--text-primary);cursor:pointer;
+}
+.tb-color{
+  width:28px;height:28px;border:2px solid var(--toolbar-border);
+  border-radius:var(--radius);cursor:pointer;padding:0;
+  overflow:hidden;
+}
+.tb-color input[type=color]{
+  width:40px;height:40px;border:none;cursor:pointer;
+  margin:-6px;
+}
+
+.canvas-wrapper{
+  position:fixed;top:52px;left:0;right:0;bottom:0;
+  overflow:auto;background:#f0f0f5;
+}
+.canvas{
+  position:relative;
+  width:1200px;min-height:800px;
+  background:var(--canvas-bg);
+  margin:40px auto;
+  box-shadow:var(--shadow);
+  border-radius:4px;
+}
+
+.element{
+  position:absolute;cursor:move;user-select:none;
+  min-width:40px;min-height:20px;
+}
+.element.selected{
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+.element .resize-handle{
+  position:absolute;width:12px;height:12px;
+  background:var(--accent);border-radius:2px;
+  cursor:nwse-resize;opacity:0;
+  transition:opacity .2s;
+}
+.element.selected .resize-handle{opacity:1}
+.resize-handle.rh-se{right:-6px;bottom:-6px}
+.resize-handle.rh-ne{right:-6px;top:-6px;cursor:nesw-resize}
+.resize-handle.rh-sw{left:-6px;bottom:-6px;cursor:nesw-resize}
+
+.text-element{
+  padding:8px 12px;border-radius:4px;
+  word-break:break-word;white-space:pre-wrap;
+  min-width:60px;min-height:30px;
+  line-height:1.6;
+}
+.text-element.editing{
+  cursor:text;user-select:text;
+  outline:2px solid var(--accent-light);
+  outline-offset:2px;
+}
+
+.image-element{
+  border-radius:4px;overflow:hidden;
+  display:flex;align-items:center;justify-content:center;
+  background:#f8f8f8;
+}
+.image-element img{
+  width:100%;height:100%;object-fit:contain;
+  pointer-events:none;
+}
+
+.delete-btn{
+  position:absolute;top:-14px;right:-14px;
+  width:24px;height:24px;border-radius:50%;
+  background:var(--danger);color:#fff;
+  font-size:14px;line-height:24px;text-align:center;
+  cursor:pointer;display:none;
+  box-shadow:0 2px 6px rgba(0,0,0,.2);
+  z-index:10;
+}
+.element.selected .delete-btn{display:block}
+
+.context-menu{
+  position:fixed;z-index:200;
+  background:#fff;border:1px solid var(--toolbar-border);
+  border-radius:var(--radius);box-shadow:0 4px 20px rgba(0,0,0,.15);
+  padding:4px 0;min-width:160px;display:none;
+}
+.context-menu.show{display:block}
+.context-menu .cm-item{
+  padding:8px 16px;font-size:13px;color:var(--text-primary);
+  cursor:pointer;transition:background .1s;
+}
+.context-menu .cm-item:hover{background:var(--accent);color:#fff}
+.context-menu .cm-sep{height:1px;background:var(--toolbar-border);margin:4px 0}
+
+.toast{
+  position:fixed;bottom:20px;left:50%;transform:translateX(-50%);
+  background:var(--text-primary);color:#fff;
+  padding:10px 24px;border-radius:var(--radius);
+  font-size:14px;z-index:300;
+  opacity:0;transition:opacity .3s;
+  pointer-events:none;
+}
+.toast.show{opacity:1}
+
+@media(max-width:768px){
+  .toolbar{padding:6px 8px;gap:4px;min-height:48px}
+  .toolbar .brand{font-size:14px;margin-right:6px}
+  .toolbar .brand span{font-size:12px}
+  .tb-btn{padding:5px 8px;font-size:12px}
+  .tb-btn svg{width:14px;height:14px}
+  .canvas-wrapper{top:48px}
+  .canvas{width:100%;min-height:100%;margin:0;border-radius:0}
+}
+</style>
+</head>
+<body>
+
+<div class="toolbar" id="toolbar">
+  <div class="brand">TFZ<span>&</span>LYY<span>·画板</span></div>
+  <div class="divider"></div>
+  <button class="tb-btn" id="addTextBtn" title="添加文字">
+    <svg viewBox="0 0 24 24"><path d="M5 4v3h5.5v12h3V7H19V4z"/></svg>文字
+  </button>
+  <button class="tb-btn" id="addImageBtn" title="添加图片">
+    <svg viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>图片
+  </button>
+  <div class="divider"></div>
+  <select class="tb-select" id="fontSizeSelect" title="字号">
+    <option value="14">14px</option>
+    <option value="16">16px</option>
+    <option value="18">18px</option>
+    <option value="20">20px</option>
+    <option value="24" selected>24px</option>
+    <option value="32">32px</option>
+    <option value="48">48px</option>
+    <option value="64">64px</option>
+  </select>
+  <div class="tb-color" id="textColorWrap" title="文字颜色">
+    <input type="color" id="textColorPicker" value="#2d3436">
+  </div>
+  <div class="tb-color" id="bgColorWrap" title="背景颜色">
+    <input type="color" id="bgColorPicker" value="#ffffff">
+  </div>
+  <div class="divider"></div>
+  <button class="tb-btn" id="undoBtn" title="撤销">
+    <svg viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05 1-6.9 2.6L2 7v9h9l-3.6-3.6A7.98 7.98 0 0112.5 10c3.34 0 6.13 2.16 7.2 5.1l1.8-.6A9.99 9.99 0 0012.5 8z"/></svg>撤销
+  </button>
+  <button class="tb-btn" id="redoBtn" title="重做">
+    <svg viewBox="0 0 24 24"><path d="M18.4 10.6C16.55 9 14.15 8 11.5 8c-3.34 0-6.13 2.16-7.2 5.1l1.8.6A7.99 7.99 0 0111.5 10c2.65 0 5.05 1 6.9 2.6L14 15h9V6l-4.6 4.6z"/></svg>重做
+  </button>
+  <div class="divider"></div>
+  <button class="tb-btn" id="exportBtn" title="导出图片">
+    <svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>导出
+  </button>
+  <button class="tb-btn danger" id="clearBtn" title="清空画板">
+    <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>清空
+  </button>
+</div>
+
+<div class="canvas-wrapper" id="canvasWrapper">
+  <div class="canvas" id="canvas"></div>
+</div>
+
+<div class="context-menu" id="contextMenu">
+  <div class="cm-item" data-action="duplicate">复制元素</div>
+  <div class="cm-item" data-action="bringFront">置于顶层</div>
+  <div class="cm-item" data-action="sendBack">置于底层</div>
+  <div class="cm-sep"></div>
+  <div class="cm-item" data-action="delete" style="color:var(--danger)">删除元素</div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<input type="file" id="imageInput" accept="image/*" style="display:none">
+
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $('canvas');
+const canvasWrapper = $('canvasWrapper');
+const contextMenu = $('contextMenu');
+const imageInput = $('imageInput');
+const toastEl = $('toast');
+
+let elements = [];
+let selectedEl = null;
+let maxZIndex = 1;
+let undoStack = [];
+let redoStack = [];
+let isDragging = false;
+let isResizing = false;
+let dragData = {};
+let resizeData = {};
+
+function showToast(msg, dur = 1500) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  setTimeout(() => toastEl.classList.remove('show'), dur);
+}
+
+function saveState() {
+  const state = elements.map(el => ({
+    id: el.dataset.id,
+    type: el.dataset.type,
+    x: parseInt(el.style.left),
+    y: parseInt(el.style.top),
+    w: parseInt(el.style.width),
+    h: parseInt(el.style.height),
+    zIndex: parseInt(el.style.zIndex),
+    fontSize: el.dataset.fontSize || '24',
+    color: el.dataset.color || '#2d3436',
+    bg: el.dataset.bg || 'transparent',
+    text: el.dataset.type === 'text' ? el.innerHTML : '',
+    imgSrc: el.dataset.type === 'image' ? el.querySelector('img')?.src || '' : ''
+  }));
+  undoStack.push(JSON.stringify(state));
+  if (undoStack.length > 50) undoStack.shift();
+  redoStack = [];
+  saveToLocal();
+}
+
+function saveToLocal() {
+  const state = elements.map(el => ({
+    id: el.dataset.id,
+    type: el.dataset.type,
+    x: parseInt(el.style.left),
+    y: parseInt(el.style.top),
+    w: parseInt(el.style.width),
+    h: parseInt(el.style.height),
+    zIndex: parseInt(el.style.zIndex),
+    fontSize: el.dataset.fontSize || '24',
+    color: el.dataset.color || '#2d3436',
+    bg: el.dataset.bg || 'transparent',
+    text: el.dataset.type === 'text' ? el.innerHTML : '',
+    imgSrc: el.dataset.type === 'image' ? el.querySelector('img')?.src || '' : ''
+  }));
+  try { localStorage.setItem('tfzlyy_canvas', JSON.stringify(state)); } catch(e) {}
+}
+
+function loadFromLocal() {
+  try {
+    const data = localStorage.getItem('tfzlyy_canvas');
+    if (!data) return;
+    const state = JSON.parse(data);
+    state.forEach(s => {
+      if (s.type === 'text') createTextElement(s);
+      else if (s.type === 'image') createImageElement(s);
+    });
+  } catch(e) {}
+}
+
+function genId() { return 'el_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5); }
+
+function createTextElement(opts = {}) {
+  const el = document.createElement('div');
+  el.className = 'element text-element';
+  el.dataset.type = 'text';
+  el.dataset.id = opts.id || genId();
+  el.dataset.fontSize = opts.fontSize || $('fontSizeSelect').value;
+  el.dataset.color = opts.color || $('textColorPicker').value;
+  el.dataset.bg = opts.bg || 'transparent';
+
+  el.style.left = (opts.x || 50 + Math.random() * 400) + 'px';
+  el.style.top = (opts.y || 50 + Math.random() * 300) + 'px';
+  el.style.width = (opts.w || 200) + 'px';
+  el.style.minHeight = (opts.h || 40) + 'px';
+  el.style.fontSize = el.dataset.fontSize + 'px';
+  el.style.color = el.dataset.color;
+  el.style.background = el.dataset.bg;
+  el.style.zIndex = opts.zIndex || ++maxZIndex;
+
+  el.innerHTML = opts.text || '双击编辑文字';
+
+  const delBtn = document.createElement('div');
+  delBtn.className = 'delete-btn';
+  delBtn.textContent = '×';
+  delBtn.addEventListener('mousedown', e => { e.stopPropagation(); removeElement(el); });
+  delBtn.addEventListener('touchstart', e => { e.stopPropagation(); e.preventDefault(); removeElement(el); });
+  el.appendChild(delBtn);
+
+  const rhSe = document.createElement('div');
+  rhSe.className = 'resize-handle rh-se';
+  el.appendChild(rhSe);
+
+  setupDrag(el);
+  setupResize(el, rhSe);
+  setupTextEdit(el);
+
+  canvas.appendChild(el);
+  elements.push(el);
+  if (!opts.id) saveState();
+  return el;
+}
+
+function createImageElement(opts = {}) {
+  const el = document.createElement('div');
+  el.className = 'element image-element';
+  el.dataset.type = 'image';
+  el.dataset.id = opts.id || genId();
+
+  el.style.left = (opts.x || 80 + Math.random() * 300) + 'px';
+  el.style.top = (opts.y || 80 + Math.random() * 200) + 'px';
+  el.style.width = (opts.w || 200) + 'px';
+  el.style.height = (opts.h || 160) + 'px';
+  el.style.zIndex = opts.zIndex || ++maxZIndex;
+
+  if (opts.imgSrc) {
+    const img = document.createElement('img');
+    img.src = opts.imgSrc;
+    img.draggable = false;
+    el.appendChild(img);
+  }
+
+  const delBtn = document.createElement('div');
+  delBtn.className = 'delete-btn';
+  delBtn.textContent = '×';
+  delBtn.addEventListener('mousedown', e => { e.stopPropagation(); removeElement(el); });
+  delBtn.addEventListener('touchstart', e => { e.stopPropagation(); e.preventDefault(); removeElement(el); });
+  el.appendChild(delBtn);
+
+  const rhSe = document.createElement('div');
+  rhSe.className = 'resize-handle rh-se';
+  el.appendChild(rhSe);
+
+  setupDrag(el);
+  setupResize(el, rhSe);
+
+  canvas.appendChild(el);
+  elements.push(el);
+  if (!opts.id) saveState();
+  return el;
+}
+
+function removeElement(el) {
+  el.remove();
+  elements = elements.filter(e => e !== el);
+  if (selectedEl === el) selectedEl = null;
+  saveState();
+}
+
+function selectElement(el) {
+  if (selectedEl) selectedEl.classList.remove('selected');
+  selectedEl = el;
+  if (el) {
+    el.classList.add('selected');
+    $('fontSizeSelect').value = el.dataset.fontSize || '24';
+    $('textColorPicker').value = el.dataset.color || '#2d3436';
+  }
+}
+
+function deselectAll() {
+  if (selectedEl) {
+    if (selectedEl.classList.contains('editing')) finishEditing(selectedEl);
+    selectedEl.classList.remove('selected');
+  }
+  selectedEl = null;
+}
+
+function setupDrag(el) {
+  let startX, startY, origX, origY;
+
+  function onStart(e) {
+    if (el.classList.contains('editing')) return;
+    if (e.target.classList.contains('resize-handle') || e.target.classList.contains('delete-btn')) return;
+    e.preventDefault();
+    selectElement(el);
+    isDragging = true;
+
+    const point = e.touches ? e.touches[0] : e;
+    startX = point.clientX;
+    startY = point.clientY;
+    origX = parseInt(el.style.left);
+    origY = parseInt(el.style.top);
+
+    el.style.zIndex = ++maxZIndex;
+  }
+
+  function onMove(e) {
+    if (!isDragging) return;
+    const point = e.touches ? e.touches[0] : e;
+    const dx = point.clientX - startX;
+    const dy = point.clientY - startY;
+
+    const canvasRect = canvas.getBoundingClientRect();
+    const newX = origX + dx;
+    const newY = origY + dy;
+
+    el.style.left = newX + 'px';
+    el.style.top = newY + 'px';
+  }
+
+  function onEnd() {
+    if (!isDragging) return;
+    isDragging = false;
+    saveState();
+  }
+
+  el.addEventListener('mousedown', onStart);
+  el.addEventListener('touchstart', onStart, { passive: false });
+  document.addEventListener('mousemove', onMove);
+  document.addEventListener('touchmove', onMove, { passive: false });
+  document.addEventListener('mouseup', onEnd);
+  document.addEventListener('touchend', onEnd);
+}
+
+function setupResize(el, handle) {
+  let startX, startY, origW, origH;
+
+  function onStart(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    selectElement(el);
+    isResizing = true;
+
+    const point = e.touches ? e.touches[0] : e;
+    startX = point.clientX;
+    startY = point.clientY;
+    origW = parseInt(el.style.width) || el.offsetWidth;
+    origH = parseInt(el.style.height) || el.offsetHeight;
+  }
+
+  function onMove(e) {
+    if (!isResizing) return;
+    const point = e.touches ? e.touches[0] : e;
+    const dx = point.clientX - startX;
+    const dy = point.clientY - startY;
+
+    const newW = Math.max(40, origW + dx);
+    const newH = Math.max(20, origH + dy);
+
+    el.style.width = newW + 'px';
+    el.style.height = newH + 'px';
+  }
+
+  function onEnd() {
+    if (!isResizing) return;
+    isResizing = false;
+    saveState();
+  }
+
+  handle.addEventListener('mousedown', onStart);
+  handle.addEventListener('touchstart', onStart, { passive: false });
+  document.addEventListener('mousemove', onMove);
+  document.addEventListener('touchmove', onMove, { passive: false });
+  document.addEventListener('mouseup', onEnd);
+  document.addEventListener('touchend', onEnd);
+}
+
+function setupTextEdit(el) {
+  el.addEventListener('dblclick', () => {
+    el.classList.add('editing');
+    el.contentEditable = 'true';
+    el.focus();
+    selectElement(el);
+  });
+
+  el.addEventListener('blur', () => finishEditing(el));
+}
+
+function finishEditing(el) {
+  if (!el.classList.contains('editing')) return;
+  el.classList.remove('editing');
+  el.contentEditable = 'false';
+  saveState();
+}
+
+$('addTextBtn').addEventListener('click', () => {
+  const el = createTextElement();
+  selectElement(el);
+  showToast('已添加文字，双击可编辑');
+});
+
+$('addImageBtn').addEventListener('click', () => {
+  imageInput.click();
+});
+
+imageInput.addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const el = createImageElement();
+    const img = document.createElement('img');
+    img.src = ev.target.result;
+    img.draggable = false;
+
+    const tempImg = new Image();
+    tempImg.onload = () => {
+      let w = tempImg.width, h = tempImg.height;
+      const maxW = 400, maxH = 300;
+      if (w > maxW) { h = h * maxW / w; w = maxW; }
+      if (h > maxH) { w = w * maxH / h; h = maxH; }
+      el.style.width = Math.round(w) + 'px';
+      el.style.height = Math.round(h) + 'px';
+      el.appendChild(img);
+      saveState();
+    };
+    tempImg.src = ev.target.result;
+
+    selectElement(el);
+    showToast('已添加图片');
+  };
+  reader.readAsDataURL(file);
+  imageInput.value = '';
+});
+
+$('fontSizeSelect').addEventListener('change', () => {
+  if (selectedEl && selectedEl.dataset.type === 'text') {
+    selectedEl.dataset.fontSize = $('fontSizeSelect').value;
+    selectedEl.style.fontSize = $('fontSizeSelect').value + 'px';
+    saveState();
+  }
+});
+
+$('textColorPicker').addEventListener('input', () => {
+  $('textColorWrap').style.borderColor = $('textColorPicker').value;
+  if (selectedEl && selectedEl.dataset.type === 'text') {
+    selectedEl.dataset.color = $('textColorPicker').value;
+    selectedEl.style.color = $('textColorPicker').value;
+    saveState();
+  }
+});
+
+$('bgColorPicker').addEventListener('input', () => {
+  $('bgColorWrap').style.borderColor = $('bgColorPicker').value;
+  if (selectedEl) {
+    selectedEl.dataset.bg = $('bgColorPicker').value;
+    selectedEl.style.background = $('bgColorPicker').value;
+    saveState();
+  }
+  if (!selectedEl) {
+    canvas.style.background = $('bgColorPicker').value;
+    document.documentElement.style.setProperty('--canvas-bg', $('bgColorPicker').value);
+  }
+});
+
+$('undoBtn').addEventListener('click', doUndo);
+$('redoBtn').addEventListener('click', doRedo);
+
+function doUndo() {
+  if (undoStack.length < 2) return;
+  redoStack.push(undoStack.pop());
+  restoreState(JSON.parse(undoStack[undoStack.length - 1]));
+  showToast('已撤销');
+}
+
+function doRedo() {
+  if (redoStack.length === 0) return;
+  const state = redoStack.pop();
+  undoStack.push(state);
+  restoreState(JSON.parse(state));
+  showToast('已重做');
+}
+
+function restoreState(state) {
+  elements.forEach(el => el.remove());
+  elements = [];
+  selectedEl = null;
+  maxZIndex = 1;
+  state.forEach(s => {
+    if (s.type === 'text') createTextElement(s);
+    else if (s.type === 'image') createImageElement(s);
+  });
+  if (state.length > 0) maxZIndex = Math.max(...state.map(s => s.zIndex)) + 1;
+}
+
+$('clearBtn').addEventListener('click', () => {
+  if (elements.length === 0) return;
+  elements.forEach(el => el.remove());
+  elements = [];
+  selectedEl = null;
+  maxZIndex = 1;
+  saveState();
+  showToast('画板已清空');
+});
+
+$('exportBtn').addEventListener('click', async () => {
+  deselectAll();
+  showToast('正在导出...');
+
+  try {
+    const dataUrl = await captureCanvas();
+    const a = document.createElement('a');
+    a.download = 'tfz-lyy-poster.png';
+    a.href = dataUrl;
+    a.click();
+    showToast('导出成功！');
+  } catch(err) {
+    showToast('导出失败，请重试');
+  }
+});
+
+async function captureCanvas() {
+  const elementsToRestore = [];
+  elements.forEach(el => {
+    if (el.querySelector('.delete-btn') || el.querySelector('.resize-handle')) {
+      elementsToRestore.push({
+        el,
+        delBtn: el.querySelector('.delete-btn'),
+        handles: el.querySelectorAll('.resize-handle')
+      });
+      el.querySelector('.delete-btn')?.remove();
+      el.querySelectorAll('.resize-handle').forEach(h => h.remove());
+    }
+    if (el.classList.contains('selected')) {
+      el.classList.remove('selected');
+    }
+  });
+
+  await new Promise(r => setTimeout(r, 100));
+
+  const canvasRect = canvas.getBoundingClientRect();
+  const scale = 2;
+
+  const html2canvasAvailable = typeof html2canvas !== 'undefined';
+
+  if (html2canvasAvailable) {
+    const c = await html2canvas(canvas, { scale, backgroundColor: null, useCORS: true });
+    restoreHelperElements(elementsToRestore);
+    return c.toDataURL('image/png');
+  }
+
+  const offscreen = document.createElement('canvas');
+  offscreen.width = canvas.scrollWidth * scale;
+  offscreen.height = canvas.scrollHeight * scale;
+  const ctx = offscreen.getContext('2d');
+  ctx.scale(scale, scale);
+
+  ctx.fillStyle = canvas.style.background || '#fff';
+  ctx.fillRect(0, 0, canvas.scrollWidth, canvas.scrollHeight);
+
+  const sorted = [...elements].sort((a, b) => parseInt(a.style.zIndex) - parseInt(b.style.zIndex));
+
+  for (const el of sorted) {
+    const x = parseInt(el.style.left);
+    const y = parseInt(el.style.top);
+    const w = parseInt(el.style.width) || el.offsetWidth;
+    const h = parseInt(el.style.height) || el.offsetHeight;
+
+    if (el.dataset.type === 'text') {
+      ctx.fillStyle = el.dataset.bg !== 'transparent' ? el.dataset.bg : 'transparent';
+      if (el.dataset.bg !== 'transparent') ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = el.dataset.color;
+      ctx.font = `${el.dataset.fontSize}px -apple-system, sans-serif`;
+      const lines = el.innerText.split('\n');
+      const lh = parseFloat(el.dataset.fontSize) * 1.6;
+      lines.forEach((line, i) => {
+        ctx.fillText(line, x + 12, y + 12 + i * lh + parseFloat(el.dataset.fontSize));
+      });
+    } else if (el.dataset.type === 'image') {
+      const img = el.querySelector('img');
+      if (img) {
+        try { ctx.drawImage(img, x, y, w, h); } catch(e) {}
+      }
+    }
+  }
+
+  restoreHelperElements(elementsToRestore);
+  return offscreen.toDataURL('image/png');
+}
+
+function restoreHelperElements(elementsToRestore) {
+  elementsToRestore.forEach(({ el, delBtn, handles }) => {
+    if (delBtn) el.appendChild(delBtn);
+    handles.forEach(h => el.appendChild(h));
+  });
+}
+
+canvas.addEventListener('mousedown', e => {
+  if (e.target === canvas) deselectAll();
+});
+canvas.addEventListener('touchstart', e => {
+  if (e.target === canvas) deselectAll();
+});
+
+canvas.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  if (e.target === canvas || !e.target.closest('.element')) {
+    contextMenu.classList.remove('show');
+    return;
+  }
+  const el = e.target.closest('.element');
+  selectElement(el);
+  contextMenu.style.left = e.clientX + 'px';
+  contextMenu.style.top = e.clientY + 'px';
+  contextMenu.classList.add('show');
+  contextMenu.dataset.targetId = el.dataset.id;
+});
+
+document.addEventListener('click', () => {
+  contextMenu.classList.remove('show');
+});
+
+contextMenu.addEventListener('click', e => {
+  const item = e.target.closest('.cm-item');
+  if (!item) return;
+  const action = item.dataset.action;
+  const targetId = contextMenu.dataset.targetId;
+  const el = elements.find(e => e.dataset.id === targetId);
+  if (!el) return;
+
+  switch(action) {
+    case 'duplicate':
+      duplicateElement(el);
+      break;
+    case 'bringFront':
+      el.style.zIndex = ++maxZIndex;
+      saveState();
+      break;
+    case 'sendBack':
+      el.style.zIndex = 1;
+      saveState();
+      break;
+    case 'delete':
+      removeElement(el);
+      break;
+  }
+  contextMenu.classList.remove('show');
+});
+
+function duplicateElement(el) {
+  const opts = {
+    x: parseInt(el.style.left) + 20,
+    y: parseInt(el.style.top) + 20,
+    w: parseInt(el.style.width) || el.offsetWidth,
+    h: parseInt(el.style.height) || el.offsetHeight,
+    fontSize: el.dataset.fontSize,
+    color: el.dataset.color,
+    bg: el.dataset.bg,
+    text: el.dataset.type === 'text' ? el.innerHTML : '',
+    imgSrc: el.dataset.type === 'image' ? el.querySelector('img')?.src || '' : ''
+  };
+  let newEl;
+  if (el.dataset.type === 'text') {
+    newEl = createTextElement(opts);
+  } else {
+    newEl = createImageElement(opts);
+  }
+  selectElement(newEl);
+  showToast('已复制');
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (selectedEl && !selectedEl.classList.contains('editing')) {
+      e.preventDefault();
+      removeElement(selectedEl);
+    }
+  }
+  if (e.ctrlKey && e.key === 'z') {
+    e.preventDefault();
+    doUndo();
+  }
+  if (e.ctrlKey && e.key === 'y') {
+    e.preventDefault();
+    doRedo();
+  }
+});
+
+const script = document.createElement('script');
+script.src = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
+script.onload = () => { };
+document.head.appendChild(script);
+
+loadFromLocal();
+if (undoStack.length === 0) saveState();
+
+canvas.addEventListener('dragover', e => e.preventDefault());
+canvas.addEventListener('drop', e => {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) {
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const el = createImageElement();
+      const img = document.createElement('img');
+      img.src = ev.target.result;
+      img.draggable = false;
+
+      const tempImg = new Image();
+      tempImg.onload = () => {
+        let w = tempImg.width, h = tempImg.height;
+        const maxW = 400, maxH = 300;
+        if (w > maxW) { h = h * maxW / w; w = maxW; }
+        if (h > maxH) { w = w * maxH / h; h = maxH; }
+        el.style.width = Math.round(w) + 'px';
+        el.style.height = Math.round(h) + 'px';
+        el.appendChild(img);
+        saveState();
+      };
+      tempImg.src = ev.target.result;
+      selectElement(el);
+      showToast('已添加图片');
+    };
+    reader.readAsDataURL(file);
+  }
+});
+</script>
+</body>
+</html>
